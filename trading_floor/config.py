@@ -54,7 +54,7 @@ class Config:
     llm_backend: str = field(default_factory=lambda: os.getenv("LLM_BACKEND", "claude_code").lower())
     claude_bin: str = field(default_factory=lambda: os.getenv("CLAUDE_BIN", "claude"))
     claude_timeout_s: int = field(default_factory=lambda: _i("CLAUDE_TIMEOUT_S", 300))
-    analyst_model: str = field(default_factory=lambda: os.getenv("ANALYST_MODEL", "claude-opus-5-5"))
+    analyst_model: str = field(default_factory=lambda: os.getenv("ANALYST_MODEL", "claude-haiku-5-5"))
     analyst_effort: str = field(default_factory=lambda: os.getenv("ANALYST_EFFORT", "low"))
     head_trader_model: str = field(default_factory=lambda: os.getenv("HEAD_TRADER_MODEL", "claude-opus-5-5"))
     head_trader_effort: str = field(default_factory=lambda: os.getenv("HEAD_TRADER_EFFORT", "medium"))

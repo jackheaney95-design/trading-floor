@@ -67,7 +67,7 @@ Run locally instead: `pip install -r requirements.txt && cp .env.example .env` (
 
 - **Kraken fees**: about $1 per $250 limit order, $2 per market order.
 - **AI**: each debate is 8 model calls, up to 24 debates a day. Through Claude Code this uses your plan's
-  usage limits rather than a bill. Set `ANALYST_MODEL=claude-haiku-5-5` to use much less.
+  usage limits rather than a bill. Analysts default to Haiku to keep usage light; the Risk Manager and Head Trader use Opus.
 
 ## Tests
 

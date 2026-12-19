@@ -11,7 +11,9 @@ if [ -z "$CLAUDE_PATH" ]; then
 fi
 RUN_PATH="$(dirname "$CLAUDE_PATH"):/usr/local/bin:/usr/bin:/bin"
 
-command -v python3 >/dev/null && python3 -m venv --help >/dev/null 2>&1 || { apt-get update -qq && apt-get install -y -qq python3 python3-venv >/dev/null; }
+if ! python3 -c "import ensurepip, venv" >/dev/null 2>&1; then
+  apt-get update -qq && apt-get install -y -qq python3 python3-venv "python$(python3 -c 'import sys;print(f"{sys.version_info[0]}.{sys.version_info[1]}")' 2>/dev/null || echo 3)-venv" >/dev/null || true
+fi
 if [ "$(pwd)" != "$APP" ]; then mkdir -p "$APP" && cp -r . "$APP"; fi
 cd "$APP"
 python3 -m venv .venv
