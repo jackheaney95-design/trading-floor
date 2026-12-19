@@ -39,20 +39,24 @@ Entries use post-only limit orders (maker fee 0.40%), exits on stop-loss/take-pr
 
 ## Run it on a server
 
+The bots think through the **Claude Code CLI already logged in on the server** (`claude -p`), so no API key
+is needed: usage counts against that Claude plan. Each agent turn runs with no tools, no MCP servers and no
+local settings, so the bots can only reason, never act on the machine.
+
 ```bash
 git clone https://github.com/jackheaney95-design/trading-floor /opt/trading-floor
 cd /opt/trading-floor
-sudo bash deploy/setup.sh        # creates .env from the example
-sudo nano .env                   # add ANTHROPIC_API_KEY
-sudo bash deploy/setup.sh        # installs and starts the service
+sudo bash deploy/setup.sh        # installs, checks Claude Code works, starts the service in paper mode
 ```
+
+To use the Anthropic API instead, set `LLM_BACKEND=api` and `ANTHROPIC_API_KEY` in `.env`.
 
 Useful commands:
 
 ```bash
 journalctl -u trading-floor -f                 # live log
 cat /opt/trading-floor/data/latest_report.md    # P&L, trades, decisions vs buy-and-hold
-sudo -u trader touch /opt/trading-floor/data/KILL   # emergency stop (sells everything)
+touch /opt/trading-floor/data/KILL             # emergency stop (sells everything)
 sudo systemctl stop trading-floor
 ```
 
@@ -62,8 +66,8 @@ Run locally instead: `pip install -r requirements.txt && cp .env.example .env` (
 ## Costs
 
 - **Kraken fees**: about $1 per $250 limit order, $2 per market order.
-- **AI**: each debate is 8 model calls. With the defaults (Claude Opus 5.5, up to 24 debates a day) expect
-  roughly $2 to $5 a day. Set `ANALYST_MODEL=claude-haiku-5-5` to cut that substantially.
+- **AI**: each debate is 8 model calls, up to 24 debates a day. Through Claude Code this uses your plan's
+  usage limits rather than a bill. Set `ANALYST_MODEL=claude-haiku-5-5` to use much less.
 
 ## Tests
 

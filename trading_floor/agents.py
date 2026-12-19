@@ -7,9 +7,9 @@ from __future__ import annotations
 
 import json
 import logging
+import shutil
+import subprocess
 from dataclasses import dataclass
-
-import anthropic
 
 from .config import Config
 
@@ -101,10 +101,58 @@ class Decision:
         return cls("hold", 0, 0, 0, reason)
 
 
-class LLM:
-    """Thin wrapper so tests can swap in a fake."""
+class ClaudeCodeLLM:
+    """Runs each agent turn through the Claude Code CLI that is logged in on this machine (`claude -p`).
+
+    No API key needed: usage counts against the Claude plan Claude Code is signed in with.
+    """
 
     def __init__(self, cfg: Config):
+        self.cfg = cfg
+        self.bin = shutil.which(cfg.claude_bin) or cfg.claude_bin
+        self.usage = {"calls": 0, "cost_usd_equiv": 0.0}
+
+    def ask(self, model: str, effort: str, system: str, prompt: str, schema: dict) -> dict:
+        cmd = [
+            self.bin, "-p", prompt,
+            "--output-format", "json",
+            "--json-schema", json.dumps(schema),
+            "--system-prompt", system,
+            "--model", model,
+            "--effort", effort,
+            "--tools", "",               # pure reasoning: no shell, files or web
+            "--strict-mcp-config",       # don't load the server's MCP connectors
+            "--setting-sources", "",     # ignore CLAUDE.md/settings on the box
+            "--no-session-persistence",
+        ]
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=self.cfg.claude_timeout_s,
+                              cwd=str(self.cfg.data_dir), stdin=subprocess.DEVNULL)
+        if proc.returncode != 0:
+            raise RuntimeError(f"claude exited {proc.returncode}: {(proc.stderr or proc.stdout)[-400:]}")
+        out = json.loads(proc.stdout)
+        self.usage["calls"] += 1
+        self.usage["cost_usd_equiv"] += float(out.get("total_cost_usd") or 0)
+        if out.get("is_error"):
+            raise RuntimeError(f"claude error: {str(out.get('result'))[:400]}")
+        data = out.get("structured_output")
+        if data is None:
+            data = json.loads(out["result"])
+        missing = [k for k in schema["required"] if k not in data]
+        if missing:
+            raise RuntimeError(f"missing fields {missing}")
+        return data
+
+
+def make_llm(cfg: Config):
+    return ClaudeCodeLLM(cfg) if cfg.llm_backend == "claude_code" else LLM(cfg)
+
+
+class LLM:
+    """Anthropic API backend (needs ANTHROPIC_API_KEY). Used when LLM_BACKEND=api."""
+
+    def __init__(self, cfg: Config):
+        import anthropic
+
         self.cfg = cfg
         self.client = anthropic.Anthropic(api_key=cfg.anthropic_api_key)
         self.usage = {"input_tokens": 0, "output_tokens": 0}

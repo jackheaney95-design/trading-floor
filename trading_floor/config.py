@@ -51,6 +51,9 @@ class Config:
     maker_fee_pct: float = field(default_factory=lambda: _f("MAKER_FEE_PCT", 0.40))
     taker_fee_pct: float = field(default_factory=lambda: _f("TAKER_FEE_PCT", 0.80))
 
+    llm_backend: str = field(default_factory=lambda: os.getenv("LLM_BACKEND", "claude_code").lower())
+    claude_bin: str = field(default_factory=lambda: os.getenv("CLAUDE_BIN", "claude"))
+    claude_timeout_s: int = field(default_factory=lambda: _i("CLAUDE_TIMEOUT_S", 300))
     analyst_model: str = field(default_factory=lambda: os.getenv("ANALYST_MODEL", "claude-opus-5-5"))
     analyst_effort: str = field(default_factory=lambda: os.getenv("ANALYST_EFFORT", "low"))
     head_trader_model: str = field(default_factory=lambda: os.getenv("HEAD_TRADER_MODEL", "claude-opus-5-5"))
@@ -72,8 +75,10 @@ class Config:
     def validate(self) -> None:
         if self.mode not in ("paper", "live"):
             raise ValueError("MODE must be 'paper' or 'live'")
-        if not self.anthropic_api_key:
-            raise ValueError("ANTHROPIC_API_KEY is required")
+        if self.llm_backend not in ("claude_code", "api"):
+            raise ValueError("LLM_BACKEND must be 'claude_code' or 'api'")
+        if self.llm_backend == "api" and not self.anthropic_api_key:
+            raise ValueError("ANTHROPIC_API_KEY is required when LLM_BACKEND=api")
         if self.is_live:
             if self.live_confirm != LIVE_CONFIRM_PHRASE:
                 raise ValueError(f"Live mode needs LIVE_CONFIRM={LIVE_CONFIRM_PHRASE}")

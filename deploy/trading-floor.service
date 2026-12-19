@@ -7,10 +7,13 @@ Wants=network-online.target
 Type=simple
 WorkingDirectory=/opt/trading-floor
 EnvironmentFile=/opt/trading-floor/.env
+# Runs as the account whose Claude Code login the bots use (filled in by setup.sh)
+User=__RUN_USER__
+Environment=HOME=__RUN_HOME__
+Environment=PATH=__RUN_PATH__
 ExecStart=/opt/trading-floor/.venv/bin/python -m trading_floor.main
 Restart=always
 RestartSec=30
-User=trader
 
 [Install]
 WantedBy=multi-user.target

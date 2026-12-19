@@ -12,7 +12,7 @@ from zoneinfo import ZoneInfo
 import requests
 
 from . import indicators, risk
-from .agents import LLM, Decision, run_debate
+from .agents import Decision, make_llm, run_debate
 from .broker import LiveBroker, PaperBroker
 from .config import Config
 from .kraken import Kraken
@@ -31,11 +31,11 @@ def fear_greed() -> dict | None:
 
 
 class Floor:
-    def __init__(self, cfg: Config, kraken: Kraken | None = None, llm: LLM | None = None, store: Store | None = None):
+    def __init__(self, cfg: Config, kraken: Kraken | None = None, llm=None, store: Store | None = None):
         self.cfg = cfg
         self.kraken = kraken or Kraken(cfg.kraken_api_key, cfg.kraken_api_secret)
         self.store = store or Store(cfg.data_dir / f"floor_{cfg.mode}.db")
-        self.llm = llm or LLM(cfg)
+        self.llm = llm or make_llm(cfg)
         self.pairs = {p: self.kraken.pair_info(p) for p in cfg.pairs}
         broker_cls = LiveBroker if cfg.is_live else PaperBroker
         self.broker = broker_cls(cfg, self.store, self.kraken, self.pairs)
