@@ -46,6 +46,9 @@ class Config:
     min_confidence: float = field(default_factory=lambda: _f("MIN_CONFIDENCE", 0.65))
     stop_loss_pct: float = field(default_factory=lambda: _f("STOP_LOSS_PCT", 4))
     take_profit_pct: float = field(default_factory=lambda: _f("TAKE_PROFIT_PCT", 6))
+    # When price reaches take-profit, the stop is swapped for a limit sell (maker fee). If price then falls back
+    # this many percentage points below the take-profit level before it fills, the limit is pulled and the stop re-armed.
+    take_profit_fallback_pct: float = field(default_factory=lambda: _f("TAKE_PROFIT_FALLBACK_PCT", 1))
     order_timeout_minutes: int = field(default_factory=lambda: _i("ORDER_TIMEOUT_MINUTES", 60))
 
     maker_fee_pct: float = field(default_factory=lambda: _f("MAKER_FEE_PCT", 0.40))
@@ -61,12 +64,21 @@ class Config:
     max_debates_per_day: int = field(default_factory=lambda: _i("MAX_DEBATES_PER_DAY", 24))
     forced_review_hours: float = field(default_factory=lambda: _f("FORCED_REVIEW_HOURS", 4))
 
+    telegram_bot_token: str = field(default_factory=lambda: os.getenv("TELEGRAM_BOT_TOKEN", ""))
+    telegram_chat_id: str = field(default_factory=lambda: os.getenv("TELEGRAM_CHAT_ID", ""))
+    heartbeat_url: str = field(default_factory=lambda: os.getenv("HEARTBEAT_URL", ""))
+
     timezone: str = field(default_factory=lambda: os.getenv("TIMEZONE", "Australia/Brisbane"))
     data_dir: Path = field(default_factory=lambda: Path(os.getenv("DATA_DIR", "./data")))
 
     @property
     def is_live(self) -> bool:
         return self.mode == "live"
+
+    @property
+    def round_trip_fee_pct(self) -> float:
+        """Realistic round trip: limit (maker) entry, market (taker) exit on a stop-loss."""
+        return self.maker_fee_pct + self.taker_fee_pct
 
     @property
     def kill_file(self) -> Path:
@@ -86,5 +98,5 @@ class Config:
                 raise ValueError("Live mode needs KRAKEN_API_KEY and KRAKEN_API_SECRET")
         if not self.pairs:
             raise ValueError("PAIRS is empty")
-        if self.take_profit_pct <= 2 * self.maker_fee_pct:
+        if self.take_profit_pct <= self.round_trip_fee_pct:
             raise ValueError("TAKE_PROFIT_PCT must be well above round-trip fees")

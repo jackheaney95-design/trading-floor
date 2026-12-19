@@ -52,6 +52,63 @@ class FakeKraken:
         return candles(start=self.price[pair] / 1.2)
 
 
+class FakeAlerts:
+    def __init__(self):
+        self.sent = []
+
+    def send(self, text, key=None, every_s=0):
+        self.sent.append(text)
+        return True
+
+    def heartbeat(self, failed=False):
+        pass
+
+
+class FakeLiveKraken(FakeKraken):
+    """Kraken with Jack's own coins and cash in the account alongside the bot's budget."""
+
+    def __init__(self):
+        super().__init__()
+        self.bal = {"ZAUD": 1000.0, "XXBT": 0.5}  # $1000 AUD and 0.5 BTC that are NOT the bot's
+        self.orders, self.n = {}, 0
+
+    def balance(self):
+        return dict(self.bal)
+
+    def add_order(self, pair, side, volume, ordertype="limit", price=None, post_only=True, validate=False):
+        if validate:
+            assert ordertype == "stop-loss"
+            return {"descr": {}}
+        self.n += 1
+        oid = f"O{self.n}"
+        self.orders[oid] = dict(pair=pair, side=side, vol=volume, type=ordertype, price=price, status="open")
+        if ordertype == "market":
+            self._fill(oid, self.ticker(pair)["bid"], 0.8)
+        return {"txid": [oid]}
+
+    def _fill(self, oid, price, fee_pct):
+        o = self.orders[oid]
+        base = "X" + o["pair"][:3]
+        sign = 1 if o["side"] == "buy" else -1
+        fee = o["vol"] * price * fee_pct / 100
+        self.bal[base] = self.bal.get(base, 0) + sign * o["vol"]
+        self.bal["ZAUD"] -= sign * o["vol"] * price + fee
+        o.update(status="closed", fill=price, fee=fee)
+
+    def query_orders(self, txids):
+        out = {}
+        for t in txids:
+            o = self.orders[t]
+            out[t] = {"status": o["status"], "vol_exec": o["vol"] if o["status"] == "closed" else 0,
+                      "price": o.get("fill", 0), "fee": o.get("fee", 0)}
+        return out
+
+    def cancel_order(self, txid):
+        if self.orders[txid]["status"] == "open":
+            self.orders[txid]["status"] = "canceled"
+        return {}
+
+
 class FakeLLM:
     def __init__(self, action="buy", veto=False, size=40, conf=0.8):
         self.action, self.veto, self.size, self.conf = action, veto, size, conf
@@ -148,10 +205,20 @@ def test_paper_round_trip(tmp_path):
     assert pos["volume"] > 0
     cash_after_buy = floor.broker.cash()
     assert cash_after_buy < 250
-    # price jumps 10% -> automatic take-profit sells everything (taker fee)
+    # a stop-loss is now resting "on the exchange"
+    stops = floor.store.open_orders("XBTAUD", ("stop",))
+    assert len(stops) == 1 and stops[0]["volume"] == pos["volume"]
+    # price jumps 10% -> the stop is swapped for a take-profit limit sell...
     k.price["XBTAUD"] *= 1.10
     floor.tick()
+    assert floor.store.open_orders("XBTAUD", ("stop",)) == []
+    assert len(floor.store.open_orders("XBTAUD", ("tp",))) == 1
+    # ...which fills as a maker order when buyers reach it
+    k.price["XBTAUD"] *= 1.002
+    floor.tick()
     assert "XBTAUD" not in floor.store.positions()
+    sell = floor.store.trades_since(0)[-1]
+    assert sell["fee_aud"] == pytest.approx(sell["value_aud"] * cfg.maker_fee_pct / 100)
     assert floor.broker.cash() > 250  # profitable after fees
     trades = floor.store.trades_since(0)
     assert [t["side"] for t in trades] == ["buy", "sell"]
@@ -197,3 +264,92 @@ def test_live_mode_requires_confirmation(tmp_path):
 
 def test_hold_decision_helper():
     assert Decision.hold("x").action == "hold"
+
+
+def _bought(tmp_path, kraken=None, **over):
+    cfg = make_cfg(tmp_path, pairs=["XBTAUD"], forced_review_hours=0, **over)
+    k = kraken or FakeKraken()
+    alerts = FakeAlerts()
+    floor = Floor(cfg, kraken=k, llm=FakeLLM(), store=Store(tmp_path / "t.db"), alerts=alerts)
+    floor.tick()
+    return cfg, k, floor, alerts
+
+
+def test_exchange_stop_fills_at_market_with_taker_fee(tmp_path):
+    cfg, k, floor, alerts = _bought(tmp_path)
+    k.price["XBTAUD"] *= 0.998
+    floor.llm = FakeLLM(action="hold")
+    floor.tick()
+    stop = floor.store.open_orders("XBTAUD", ("stop",))[0]
+    avg = floor.store.positions()["XBTAUD"]["avg_price"]
+    assert stop["price"] == pytest.approx(avg * 0.96, rel=1e-3)
+    k.price["XBTAUD"] *= 0.95
+    floor.tick()
+    assert "XBTAUD" not in floor.store.positions()
+    sell = floor.store.trades_since(0)[-1]
+    assert "on exchange" in sell["reason"]
+    assert sell["fee_aud"] == pytest.approx(sell["value_aud"] * cfg.taker_fee_pct / 100)
+    assert any(m.startswith("SELL") for m in alerts.sent) and any(m.startswith("BUY") for m in alerts.sent)
+
+
+def test_take_profit_falls_back_to_stop(tmp_path):
+    cfg, k, floor, _ = _bought(tmp_path)
+    k.price["XBTAUD"] *= 0.998
+    floor.llm = FakeLLM(action="hold")
+    floor.tick()
+    k.price["XBTAUD"] *= 1.07
+    floor.tick()
+    assert floor.store.open_orders("XBTAUD", ("tp",))
+    k.price["XBTAUD"] /= 1.03  # falls back well below take-profit before filling
+    floor.tick()
+    assert floor.store.open_orders("XBTAUD", ("tp",)) == []
+    assert len(floor.store.open_orders("XBTAUD", ("stop",))) == 1
+
+
+def test_ai_sell_releases_stop(tmp_path):
+    cfg, k, floor, _ = _bought(tmp_path)
+    k.price["XBTAUD"] *= 0.998
+    floor.llm = FakeLLM(action="hold")
+    floor.tick()
+    floor.llm = FakeLLM(action="sell", size=100)
+    floor.tick()
+    assert floor.store.open_orders("XBTAUD", ("stop",)) == []
+    assert len(floor.store.open_orders("XBTAUD", ("exit",))) == 1
+
+
+def test_live_bot_only_trades_its_own_money(tmp_path):
+    k = FakeLiveKraken()
+    cfg, k, floor, alerts = _bought(tmp_path, kraken=k, mode="live")
+    # budget is STARTING_CASH_AUD, not the $1000 in the account; Jack's 0.5 BTC isn't counted
+    assert floor.broker.cash() == pytest.approx(250)
+    assert floor.broker.holdings() == {}
+    buy = floor.store.open_orders("XBTAUD", ("entry",))[0]
+    assert buy["volume"] * buy["price"] <= 250 * 0.45 + 1
+    k._fill(buy["id"], buy["price"], 0.4)
+    floor.llm = FakeLLM(action="hold")
+    floor.tick()
+    held = floor.broker.holdings()["XBTAUD"]
+    assert held == pytest.approx(buy["volume"])  # only the bot's coins
+    assert floor.broker.cash() < 250
+    stop = floor.store.open_orders("XBTAUD", ("stop",))[0]
+    assert k.orders[stop["id"]]["type"] == "stop-loss" and k.orders[stop["id"]]["vol"] == pytest.approx(held)
+    # kill switch sells the bot's coins only; Jack's 0.5 BTC stays
+    cfg.kill_file.write_text("stop")
+    floor.tick()
+    floor.tick()
+    assert k.bal["XXBT"] == pytest.approx(0.5)
+    assert floor.store.positions() == {}
+    assert any("halted" in m for m in alerts.sent)
+
+
+def test_prompt_uses_realistic_round_trip_fee(tmp_path):
+    cfg = make_cfg(tmp_path)
+    seen = []
+
+    class Spy(FakeLLM):
+        def ask(self, model, effort, system, prompt, schema):
+            seen.append(system)
+            return super().ask(model, effort, system, prompt, schema)
+
+    run_debate(cfg, Spy(), "XBTAUD", {"price": 1}, {"equity": 250})
+    assert "about 1.2%" in seen[0]
