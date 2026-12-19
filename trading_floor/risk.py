@@ -44,8 +44,8 @@ def check_buy(cfg: Config, st: RiskState, pair: str, requested_pct: float, confi
         return Verdict(False, stop)
     if confidence < cfg.min_confidence:
         return Verdict(False, f"confidence {confidence:.2f} below {cfg.min_confidence}")
-    # Edge must clearly beat fees: take-profit target vs round-trip maker fees.
-    if cfg.take_profit_pct < 3 * 2 * cfg.maker_fee_pct:
+    # Edge must clearly beat fees: take-profit target vs a realistic round trip (limit in, market out).
+    if cfg.take_profit_pct < 3 * cfg.round_trip_fee_pct:
         return Verdict(False, "take-profit target too small versus fees")
 
     requested = max(0.0, min(requested_pct, 100)) / 100 * st.equity

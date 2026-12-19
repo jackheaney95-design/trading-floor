@@ -123,11 +123,12 @@ class Kraken:
 
     def add_order(self, pair: str, side: str, volume: float, ordertype: str = "limit",
                   price: float | None = None, post_only: bool = True, validate: bool = False) -> dict:
+        """ordertype: limit, market or stop-loss (price is then the trigger; it sells at market once hit)."""
         params = {"pair": pair, "type": side, "ordertype": ordertype, "volume": f"{volume:.8f}"}
         if price is not None:
             params["price"] = str(price)
-        if ordertype == "limit" and post_only:
-            params["oflags"] = "post"
+        # fciq: always take the fee in AUD, so the coin volume we receive equals the volume executed.
+        params["oflags"] = "post,fciq" if (ordertype == "limit" and post_only) else "fciq"
         if validate:
             params["validate"] = "true"
         return self._private("AddOrder", **params)

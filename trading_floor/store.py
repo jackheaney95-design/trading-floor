@@ -10,7 +10,7 @@ SCHEMA = """
 CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT);
 CREATE TABLE IF NOT EXISTS orders (
     id TEXT PRIMARY KEY, ts REAL, pair TEXT, side TEXT, ordertype TEXT, price REAL, volume REAL,
-    status TEXT, reason TEXT, filled_ts REAL, fill_price REAL, fee_aud REAL, mode TEXT);
+    status TEXT, reason TEXT, filled_ts REAL, fill_price REAL, fee_aud REAL, mode TEXT, role TEXT);
 CREATE TABLE IF NOT EXISTS trades (
     id INTEGER PRIMARY KEY AUTOINCREMENT, ts REAL, pair TEXT, side TEXT, price REAL, volume REAL,
     value_aud REAL, fee_aud REAL, order_id TEXT, reason TEXT, mode TEXT);
@@ -27,6 +27,9 @@ class Store:
         self.db = sqlite3.connect(str(path))
         self.db.row_factory = sqlite3.Row
         self.db.executescript(SCHEMA)
+        cols = {r["name"] for r in self.db.execute("PRAGMA table_info(orders)")}
+        if "role" not in cols:  # databases created before protective orders existed
+            self.db.execute("ALTER TABLE orders ADD COLUMN role TEXT")
         self.db.commit()
 
     # ---- key/value ----
@@ -63,14 +66,30 @@ class Store:
         self.db.execute(f"UPDATE orders SET {sets} WHERE id=?", (*fields.values(), oid))
         self.db.commit()
 
-    def open_orders(self) -> list[dict]:
-        return [dict(r) for r in self.db.execute("SELECT * FROM orders WHERE status='open'")]
+    def open_orders(self, pair: str | None = None, roles: tuple[str, ...] | None = None) -> list[dict]:
+        """Open orders, optionally for one pair and/or with given roles.
+
+        Roles: entry (limit buy), exit (AI or emergency sell), stop (protective stop-loss resting on the
+        exchange), tp (take-profit limit sell). Orders from before roles existed have role NULL = entry/exit.
+        """
+        rows = [dict(r) for r in self.db.execute("SELECT * FROM orders WHERE status='open'")]
+        if pair:
+            rows = [o for o in rows if o["pair"] == pair]
+        if roles:
+            rows = [o for o in rows if (o.get("role") or ("entry" if o["side"] == "buy" else "exit")) in roles]
+        return rows
 
     # ---- trades ----
     def add_trade(self, t: dict) -> None:
         cols = ",".join(t)
         self.db.execute(f"INSERT INTO trades ({cols}) VALUES ({','.join('?' * len(t))})", tuple(t.values()))
         self.db.commit()
+
+    def trades_after_id(self, last_id: int) -> list[dict]:
+        return [dict(r) for r in self.db.execute("SELECT * FROM trades WHERE id>? ORDER BY id", (last_id,))]
+
+    def max_trade_id(self) -> int:
+        return self.db.execute("SELECT COALESCE(MAX(id), 0) AS m FROM trades").fetchone()["m"]
 
     def trades_since(self, ts: float) -> list[dict]:
         return [dict(r) for r in self.db.execute("SELECT * FROM trades WHERE ts>=? ORDER BY ts", (ts,))]

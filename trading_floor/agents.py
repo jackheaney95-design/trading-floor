@@ -52,8 +52,9 @@ DECISION_SCHEMA = {
 
 FLOOR_RULES = (
     "You work on a small automated crypto trading desk in Australia trading spot on Kraken in AUD. "
-    "The account is small (a few hundred dollars). Fees are {maker}% per limit order and {taker}% per market order, "
-    "so a round trip costs at least {rt}%. Most of the time the right answer is to do nothing: only argue for a trade "
+    "The account is small (a few hundred dollars). Fees are {maker}% per limit order and {taker}% per market order. "
+    "Entries are limit orders but a stop-loss exits at market, so plan on a round trip costing about {rt}% "
+    "({best}% only if the exit is also a limit order). Most of the time the right answer is to do nothing: only argue for a trade "
     "when the expected move clearly exceeds fees. Be concise, concrete and honest about uncertainty. "
     "Never invent data you were not given."
 )
@@ -185,12 +186,13 @@ def _fmt(d: dict) -> str:
 
 def run_debate(cfg: Config, llm: LLM, pair: str, market: dict, portfolio: dict) -> tuple[Decision, list[dict]]:
     """One full round: opening stances, rebuttals, risk review, final decision."""
-    rt = 2 * cfg.maker_fee_pct
-    rules = FLOOR_RULES.format(maker=cfg.maker_fee_pct, taker=cfg.taker_fee_pct, rt=rt)
+    rules = FLOOR_RULES.format(maker=cfg.maker_fee_pct, taker=cfg.taker_fee_pct,
+                               rt=round(cfg.round_trip_fee_pct, 2), best=round(2 * cfg.maker_fee_pct, 2))
     briefing = (
         f"PAIR: {pair}\n\nMARKET DATA (hourly candles, computed indicators):\n{_fmt(market)}\n\n"
         f"PORTFOLIO (AUD):\n{_fmt(portfolio)}\n\n"
-        f"Automatic exits already in place: stop-loss -{cfg.stop_loss_pct}%, take-profit +{cfg.take_profit_pct}%."
+        f"Automatic exits already in place: a stop-loss order resting on the exchange at -{cfg.stop_loss_pct}% "
+        f"(sells at market), and a take-profit limit sell once the price reaches +{cfg.take_profit_pct}%."
     )
     transcript: list[dict] = []
 
