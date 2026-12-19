@@ -1,0 +1,16 @@
+[Unit]
+Description=AI trading floor (crypto, Kraken)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/trading-floor
+EnvironmentFile=/opt/trading-floor/.env
+ExecStart=/opt/trading-floor/.venv/bin/python -m trading_floor.main
+Restart=always
+RestartSec=30
+User=trader
+
+[Install]
+WantedBy=multi-user.target
