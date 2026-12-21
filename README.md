@@ -1,5 +1,7 @@
 # Trading floor
 
+> **New (Dec 2026):** the OANDA rebuild lives in `oanda_floor/`. See [docs/OANDA_FLOOR.md](docs/OANDA_FLOOR.md). The Kraken bot below is the old version.
+
 A small team of AI agents that trades crypto on Kraken (spot, AUD), around the clock.
 
 **This is experimental. It can lose money. Start in paper mode.**

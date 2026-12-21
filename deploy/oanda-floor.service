@@ -1,0 +1,19 @@
+[Unit]
+Description=AI trading floor (OANDA v20)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/oanda-floor
+EnvironmentFile=/opt/oanda-floor/.env
+# Runs as the account whose Claude Code and Grok logins the desks use (filled in by setup_oanda.sh)
+User=__RUN_USER__
+Environment=HOME=__RUN_HOME__
+Environment=PATH=__RUN_PATH__
+ExecStart=/opt/oanda-floor/.venv/bin/python -m oanda_floor.main
+Restart=always
+RestartSec=60
+
+[Install]
+WantedBy=multi-user.target
