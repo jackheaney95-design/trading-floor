@@ -362,3 +362,77 @@ def test_config_validation(tmp_path):
     c.mode = "live"
     with pytest.raises(ValueError):
         c.validate()
+
+
+# ------------------------------------------------------------------------------------------------- YOLO squad ----
+from oanda_floor.yolo import Yolo  # noqa: E402
+
+
+class YoloBroker(FakeBroker):
+    def candles(self, name, granularity="D", count=250, complete_only=True):
+        if granularity == "H1":
+            base = super().candles(name)[-1].close
+            cs = flat(base / 1.03, 120)
+            last = cs[-1]
+            c = base
+            cs[-1] = Candle(last.time, last.close, c * 1.001, last.close * 0.999, c, 5000)
+            return cs
+        return super().candles(name, granularity, count, complete_only)
+
+    def pricing(self, names):
+        q = {}
+        for n in names:
+            last = self.candles(n, "H1")[-1].close
+            q[n] = Quote(n, last * 0.9999, last * 1.0001, True)
+        return q, CONV
+
+    def market_order(self, name, units, stop_price, tag, comment, take_profit=None):
+        r = super().market_order(name, units, stop_price, tag, comment, take_profit)
+        self.trades[r["trade_id"]]["tp"] = take_profit
+        return r
+
+
+def test_yolo_fires_with_stop_and_target(tmp_path):
+    b = YoloBroker(trend=())
+    f = make_floor(tmp_path, broker=b, yolo_instruments=["EUR_USD"])
+    y = Yolo(f)
+    y.cycle(datetime(2026, 12, 21, 3, 0, tzinfo=timezone.utc))  # captain offline (no grok, fake claude) -> fires all
+    yolo_tags = [o[3] for o in b.orders]
+    assert sorted(yolo_tags) == ["floor-yolo1000", "floor-yolo250"]
+    for t in b.trades.values():
+        assert t["tp"] and t["stop"] < float(t["price"]) < t["tp"]
+    # 10% risk of the book on each
+    t250 = f.store.open_trades("yolo250")[0]
+    assert t250["risk_aud"] <= 25.5
+
+
+def test_yolo_never_runs_live(tmp_path):
+    f = make_floor(tmp_path, mode="live")
+    assert not f.yolo_books and not Yolo(f).active
+
+
+def test_yolo_busts_and_stops(tmp_path):
+    f = make_floor(tmp_path, broker=YoloBroker(trend=()), yolo_instruments=["EUR_USD"])
+    y = Yolo(f)
+    assert y.busted("yolo250", 20)
+    assert any("BUSTED" in s for s in f.notify.sent)
+
+
+def test_yolo_time_stop(tmp_path):
+    b = YoloBroker(trend=())
+    f = make_floor(tmp_path, broker=b, yolo_instruments=["EUR_USD"])
+    y = Yolo(f)
+    y.cycle(datetime(2026, 12, 21, 3, 0, tzinfo=timezone.utc))
+    for t in f.store.open_trades():
+        f.store.update_trade(t["id"], opened_at=time.time() - 30 * 3600)
+    y.manage(f.sync())
+    assert not f.store.open_trades()
+
+
+def test_main_floor_ignores_yolo_positions(tmp_path):
+    b = YoloBroker(trend=("EUR_USD",))
+    f = make_floor(tmp_path, broker=b, yolo_instruments=["EUR_USD"])
+    Yolo(f).cycle(datetime(2026, 12, 21, 3, 0, tzinfo=timezone.utc))
+    f.daily_cycle(force=True)
+    books = sorted(t["book"] for t in f.store.open_trades())
+    assert books == ["book1000", "book250", "yolo1000", "yolo250"]

@@ -71,6 +71,17 @@ class Config:
     # Virtual books (A$). In paper mode several books run side by side on one practice account.
     books: list[float] = field(default_factory=lambda: [float(x) for x in _list("BOOKS", "250,1000")])
 
+    # YOLO squad (paper only): high risk, high reward, its own books.
+    yolo_enabled: bool = field(default_factory=lambda: os.getenv("YOLO_ENABLED", "1") == "1")
+    yolo_books: list[float] = field(default_factory=lambda: [float(x) for x in _list("YOLO_BOOKS", "250,1000")])
+    yolo_instruments: list[str] = field(default_factory=lambda: _list(
+        "YOLO_INSTRUMENTS", "NAS100_USD,XAU_USD,BTC_USD,ETH_USD,USD_JPY,GBP_JPY,XAG_USD,WTICO_USD,EUR_USD"))
+    yolo_risk_pct: float = field(default_factory=lambda: _f("YOLO_RISK_PCT", 10))
+    yolo_max_open_risk_pct: float = field(default_factory=lambda: _f("YOLO_MAX_OPEN_RISK_PCT", 30))
+    yolo_max_min_size_risk_pct: float = field(default_factory=lambda: _f("YOLO_MAX_MIN_SIZE_RISK_PCT", 25))
+    yolo_daily_loss_pause_pct: float = field(default_factory=lambda: _f("YOLO_DAILY_LOSS_PAUSE_PCT", 40))
+    yolo_bust_pct: float = field(default_factory=lambda: _f("YOLO_BUST_PCT", 10))  # equity below 10% of start = busted
+
     risk_per_trade_pct: float = field(default_factory=lambda: _f("RISK_PER_TRADE_PCT", 2))
     a_grade_risk_pct: float = field(default_factory=lambda: _f("A_GRADE_RISK_PCT", 3))
     a_grade_min_equity: float = field(default_factory=lambda: _f("A_GRADE_MIN_EQUITY", 1000))
@@ -81,7 +92,7 @@ class Config:
     drawdown_pauses_pct: list[float] = field(default_factory=lambda: [float(x) for x in _list("DRAWDOWN_PAUSES_PCT", "25,50")])
     drawdown_pause_hours: float = field(default_factory=lambda: _f("DRAWDOWN_PAUSE_HOURS", 48))
     event_halving_leverage: float = field(default_factory=lambda: _f("EVENT_HALVING_LEVERAGE", 10))
-    max_orders_per_hour: int = field(default_factory=lambda: _i("MAX_ORDERS_PER_HOUR", 5))
+    max_orders_per_hour: int = field(default_factory=lambda: _i("MAX_ORDERS_PER_HOUR", 12))
     max_rejects_per_hour: int = field(default_factory=lambda: _i("MAX_REJECTS_PER_HOUR", 3))
     stop_atr_mult: float = field(default_factory=lambda: _f("STOP_ATR_MULT", 2.0))
     target_atr_mult: float = field(default_factory=lambda: _f("TARGET_ATR_MULT", 0))  # 0 = no fixed target, trail

@@ -26,6 +26,16 @@ account), two virtual books side by side: A$250 and A$1,000. The old Kraken bot 
 (55-day breakout, ADX ≥ 30, EMAs aligned), in which case it goes at half size. Strong trends the PM passes on also go
 at half size: Jack would rather take a 20% loss than miss a 40% rally.
 
+## YOLO squad (paper only)
+
+Jack's high-risk, high-reward desk for the 30-day trial, with its own A$250 and A$1,000 books (`yolo250`, `yolo1000`).
+10% risk per trade, up to 30% open, minimum sizes allowed up to 25% risk, no event de-risking. Plays: 1-hour 24h
+breakouts on a volume surge (1×ATR stop, 3R target, 24h time stop), NAS100 opening-range breakout at the New York
+open, a Grok captain who reads X and picks what to fire plus one wild idea of its own, and pyramiding (a winner up 1R
+gets a second position and the first stop goes to break-even). Still has stops on OANDA, ASIC caps, the bug breaker
+and the kill switch, and refuses to run in live mode. A book below 10% of its start is busted and stops. Turn it off
+with `YOLO_ENABLED=0`.
+
 ## Academy
 
 Before its first call each desk researches its role and writes a playbook (`data/academy/<desk>.md`; the value desk
@@ -44,7 +54,7 @@ The scorekeeper only logs: no reweighting before 100 trades.
 - −25% / −50% from peak → 48h pause, then automatic resume.
 - Positions above 10:1 are halved before weekends and US CPI/FOMC/NFP and BoJ decisions; new trades are capped at 10:1 in those windows.
 - Every order carries a stop on OANDA's side. Swap/financing is booked per trade.
-- Bug breaker: more than 5 orders an hour or 3 rejects → halt until `data/HALT` is removed.
+- Bug breaker: more than 12 orders an hour (main floor + YOLO squad) or 3 rejects → halt until `data/HALT` is removed.
 - Kill switch: `touch /opt/oanda-floor/data/KILL` closes everything the floor opened.
 - Model-call budget: 400 calls a day max.
 

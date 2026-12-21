@@ -8,7 +8,7 @@ Rules (Jack's quiz + Grok's review, 21 Dec 2026):
 - 6% down on the day -> no new trades until tomorrow (Brisbane).
 - -25% / -50% drawdown from peak -> 48h pause and review, then auto-resume.
 - Positions above 10:1 effective leverage halved before weekends and big US/JP events.
-- Bug breaker: >5 orders/hour or repeated rejects -> halt until a human removes data/HALT.
+- Bug breaker: >12 orders/hour (main floor + YOLO squad) or repeated rejects -> halt until a human removes data/HALT.
 - Kill switch: data/KILL closes everything the floor opened and stops new trades.
 """
 from __future__ import annotations

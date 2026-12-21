@@ -37,7 +37,9 @@ class Floor:
         self.risk = RiskOffice(cfg, store)
         self.academy = Academy(cfg, store, claude)
         self.tz = ZoneInfo(cfg.timezone)
-        self.books = {f"book{int(b)}": b for b in cfg.books}
+        self.main_books = {f"book{int(b)}": b for b in cfg.books}
+        self.yolo_books = {f"yolo{int(b)}": b for b in cfg.yolo_books} if cfg.yolo_enabled and not cfg.is_live else {}
+        self.books = {**self.main_books, **self.yolo_books}
         self._calendar: list[dict] = []
         self._calendar_at = 0.0
 
@@ -120,7 +122,7 @@ class Floor:
             for t in self.store.open_trades():
                 th = json.loads(t["thesis"] or "{}")
                 ot = oanda_open.get(t["oanda_id"])
-                if not ot or th.get("halved_for") == window:
+                if t["book"] not in self.main_books or not ot or th.get("halved_for") == window:
                     continue
                 units = abs(float(ot["currentUnits"]))
                 eq = self.book_equity(t["book"], oanda_open)
@@ -301,7 +303,7 @@ class Floor:
         inst = self.broker.instrument(s.instrument)
         q2a = self.quote_to_aud(s.instrument, conv)
         window = in_event_window(datetime.now(timezone.utc), self.calendar())
-        for book in self.books:
+        for book in self.main_books:
             if any(t["instrument"] == s.instrument for t in self.store.open_trades(book)):
                 continue
             eq = self.book_equity(book, oanda_open)
@@ -343,6 +345,8 @@ class Floor:
     def manage(self, summaries: dict) -> None:
         """Daily: trail stops (on OANDA) and take trend exits."""
         for t in self.store.open_trades():
+            if t["book"] not in self.main_books:
+                continue  # the YOLO squad manages its own exits
             s = summaries.get(t["instrument"])
             if not s or not s.get("atr20"):
                 continue
@@ -377,7 +381,7 @@ class Floor:
         self.manage(summaries)
         oanda_open = self.sync()
         desk_views = self.run_desks(summaries)
-        open_insts = {t["instrument"] for t in self.store.open_trades()}
+        open_insts = {t["instrument"] for t in self.store.open_trades() if t["book"] in self.main_books}
         cands = [s for i in summaries if (new.get(i) or force) and i not in open_insts
                  for s in [trend_signal(i, summaries[i], self.cfg.stop_atr_mult)] if s]
         verdicts = {}
@@ -397,7 +401,7 @@ class Floor:
 
     def news_watch(self) -> None:
         """Every ~30 min: fresh headlines that could hit an open position. High-severity adverse news -> PM decides."""
-        opens = self.store.open_trades()
+        opens = [t for t in self.store.open_trades() if t["book"] in self.main_books]
         last = self.store.get("news_seen_ts", time.time() - 3600)
         heads = [h for h in relevant(self.feeds.headlines(), self.cfg.instruments) if h["ts"] > last]
         if heads:

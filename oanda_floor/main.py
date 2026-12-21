@@ -20,6 +20,7 @@ from .llm import Budget, Claude, Grok
 from .notify import Notifier
 from .oanda import Oanda
 from .store import Store
+from .yolo import Yolo
 
 log = logging.getLogger("oanda_floor")
 
@@ -47,12 +48,14 @@ def due(store, key: str, hhmm: str, tz: ZoneInfo, weekday: int | None = None) ->
     return True
 
 
-def tick(floor: Floor, briefs: Briefs) -> None:
+def tick(floor: Floor, briefs: Briefs, yolo: Yolo | None = None) -> None:
     cfg, store = floor.cfg, floor.store
     tz = ZoneInfo(cfg.timezone)
     oanda_open = floor.sync()
     halted = floor.guard(oanda_open)
     floor.daily_cycle()
+    if yolo and not halted:
+        yolo.cycle()
     if not halted and time.time() - store.get("last_news_watch", 0) >= cfg.news_watch_minutes * 60:
         store.set("last_news_watch", time.time())
         floor.news_watch()
@@ -82,11 +85,13 @@ def main() -> None:
     if not floor.store.get("started"):
         floor.store.set("started", time.time())
         floor.notify.send(f"🚀 Trading floor online ({'LIVE' if cfg.is_live else 'PAPER'}, OANDA {cfg.oanda_env}). Books: "
-                          + ", ".join(f"A${b:g}" for b in cfg.books) + ". Markets: " + ", ".join(cfg.instruments))
+                          + ", ".join(f"A${b:g}" for b in cfg.books)
+                          + (" + YOLO squad " + ", ".join(f"A${b:g}" for b in cfg.yolo_books) if floor.yolo_books else "") + ". Markets: " + ", ".join(cfg.instruments))
         floor.daily_cycle(force=True)
+    yolo = Yolo(floor)
     while True:
         try:
-            tick(floor, briefs)
+            tick(floor, briefs, yolo)
         except Exception as e:  # noqa: BLE001
             log.exception("tick failed")
             if time.time() - floor.store.get("last_error_alert", 0) > 3600:
