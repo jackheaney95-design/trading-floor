@@ -6,11 +6,13 @@ What it does that the main floor won't:
 - Intraday momentum on 1-hour bars (24-hour breakouts with a volume surge), 1×ATR stops, 3R targets.
 - NAS100 opening-range breakout at the New York open.
 - A Grok "captain" who reads X and the headlines, picks which of these to fire, and adds one wild idea of its own.
-- Pyramiding: a winner that's up 1R gets a second position and the first one's stop goes to break-even.
+- Pyramiding: a winner that's up 1R gets a second position, sized by the risk office like any other trade, and the
+  first one's stop goes to break-even.
 - No event de-risking; trades through CPI, FOMC and weekends.
 
-What it keeps (non-negotiable): every order has a stop on OANDA's side, ASIC leverage caps, the bug breaker, the
-kill switch, and a hard refusal to run in live mode. A book below 10% of its start is BUSTED and stops trading.
+What it keeps (non-negotiable): every order has a stop on OANDA's side, ASIC leverage caps, the book-wide margin cap,
+the bug breaker, the kill switch, and a hard refusal to run in live mode. A book below 10% of its start is BUSTED and
+stops trading.
 """
 from __future__ import annotations
 
@@ -22,9 +24,9 @@ from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 from . import indicators
-from .desks import FLOOR_CONTEXT
+from .desks import FLOOR_CONTEXT, lessons
 from .oanda import OandaError
-from .risk import size_trade
+from .risk import Sizing, size_trade
 
 log = logging.getLogger(__name__)
 NY = ZoneInfo("America/New_York")
@@ -135,10 +137,11 @@ class Yolo:
                   f"{json.dumps([h['title'] for h in heads], indent=1)}\n\nSearch X for what's running right now. "
                   "List the signal ids worth firing in 'fire' (can be empty), and give at most one wild idea of your own "
                   "(side 'none' if nothing is worth it). 'vibe' = one line on the market mood.")
+        role = f"{CAPTAIN}\n\n{lessons('yolo')}"
         try:
             g = self.f.grok
-            res = g.ask(CAPTAIN, prompt, CAPTAIN_SCHEMA) if g.available else \
-                self.f.claude.ask(self.cfg.scan_model, FLOOR_CONTEXT + "\n\n" + CAPTAIN, prompt, CAPTAIN_SCHEMA, web=True)
+            res = g.ask(role, prompt, CAPTAIN_SCHEMA) if g.available else \
+                self.f.claude.ask(self.cfg.scan_model, FLOOR_CONTEXT + "\n\n" + role, prompt, CAPTAIN_SCHEMA, web=True)
         except Exception as e:  # noqa: BLE001
             log.warning("yolo captain failed, firing all signals: %s", e)
             return cands, "captain offline: firing every signal"
@@ -169,6 +172,13 @@ class Yolo:
             return True
         return False
 
+    def blocked(self, book: str, eq: float) -> bool:
+        """Busted, or down past the squad's daily limit. Applies to new trades and add-ons alike."""
+        if self.busted(book, eq):
+            return True
+        day0 = self.f.day_start_equity(book, eq)
+        return bool(day0 and 100 * (1 - eq / day0) >= self.cfg.yolo_daily_loss_pause_pct)
+
     def fire(self, c: dict, oanda_open: dict) -> None:
         quotes, conv = self.f.broker.pricing([c["instrument"]])
         q = quotes.get(c["instrument"])
@@ -187,14 +197,17 @@ class Yolo:
             if any(t["instrument"] == c["instrument"] for t in opens):
                 continue
             eq = self.f.book_equity(book, oanda_open)
-            if self.busted(book, eq):
+            if self.blocked(book, eq):
                 continue
-            day0 = self.f.day_start_equity(book, eq)
-            if day0 and 100 * (1 - eq / day0) >= self.cfg.yolo_daily_loss_pause_pct:
+            try:
+                margin = self.f.book_margin(book, oanda_open)
+            except OandaError as e:
+                self.store.event("yolo-skip", f"{book} {c['instrument']}: {e}")
                 continue
             risk_open = sum(t["risk_aud"] or 0 for t in opens)
             sz = size_trade(self.rcfg, equity=eq, instrument=inst, price=price, stop=stop, side=c["side"],
-                            quote_to_aud=q2a, open_risk_aud=risk_open, open_usd_risk_aud=risk_open)
+                            quote_to_aud=q2a, open_risk_aud=risk_open, open_usd_risk_aud=risk_open,
+                            open_margin_aud=margin)
             if not sz.ok:
                 self.store.event("yolo-skip", f"{book} {c['instrument']}: {sz.reason}")
                 continue
@@ -216,6 +229,33 @@ class Yolo:
                                f"{abs(fill['units']):g} @ {fill['price']}, stop {inst.fmt_price(stop)}, target "
                                f"{inst.fmt_price(tp)} ({sz.reason}). {c['why']}")
 
+    def size_addon(self, t, oanda_open: dict) -> Sizing:
+        """Size a pyramid through the risk office. Never bigger than the first position."""
+        book, name = t["book"], t["instrument"]
+        eq = self.f.book_equity(book, oanda_open)
+        if self.blocked(book, eq):
+            return Sizing(False, reason="book is busted or paused for the day")
+        try:
+            quotes, conv = self.f.broker.pricing([name])
+            margin = self.f.book_margin(book, oanda_open)
+        except OandaError as e:
+            return Sizing(False, reason=str(e))
+        q, q2a = quotes.get(name), self.f.quote_to_aud(name, conv)
+        if not q or not q.tradeable or q2a <= 0:
+            return Sizing(False, reason="market closed or no price")
+        inst = self.f.broker.instrument(name)
+        price = q.ask if t["side"] == "long" else q.bid
+        # The first position still counts in full: its stop only moves to break-even after the add-on fills.
+        risk_open = sum(o["risk_aud"] or 0 for o in self.store.open_trades(book))
+        sz = size_trade(self.rcfg, equity=eq, instrument=inst, price=price, stop=t["stop"], side=t["side"],
+                        quote_to_aud=q2a, open_risk_aud=risk_open, open_usd_risk_aud=risk_open, open_margin_aud=margin)
+        first = abs(t["units"])
+        if sz.ok and abs(sz.units) > first:
+            k = first / abs(sz.units)
+            sz = Sizing(True, first if sz.units > 0 else -first, round(sz.risk_aud * k, 2), round(sz.leverage * k, 2),
+                        sz.reason)
+        return sz
+
     def manage(self, oanda_open: dict) -> None:
         """Time stops and pyramiding."""
         for t in self.store.open_trades():
@@ -229,10 +269,17 @@ class Yolo:
             if not ot or th.get("pyramided") or not t["risk_aud"]:
                 continue
             if float(ot.get("unrealizedPL", 0)) >= t["risk_aud"]:  # up 1R
+                sz = self.size_addon(t, oanda_open)
+                if not sz.ok:
+                    if not th.get("addon_skip"):  # log once, keep trying while the winner runs
+                        self.store.event("yolo-skip", f"{t['book']} {t['instrument']} add-on: {sz.reason}")
+                        self.store.update_trade(t["id"], thesis=json.dumps({**th, "addon_skip": True}))
+                    continue
+                if self.f.risk.halted() or self.f.risk.check_bug_breaker():
+                    return
                 try:
-                    fill = self.f.broker.market_order(t["instrument"], t["units"], t["stop"], tag=f"floor-{t['book']}",
+                    fill = self.f.broker.market_order(t["instrument"], sz.units, t["stop"], tag=f"floor-{t['book']}",
                                                       comment="YOLO pyramid", take_profit=th.get("tp"))
-                    self.f.broker.set_stop(t["oanda_id"], t["instrument"], t["entry"])
                 except OandaError as e:
                     self.store.order_attempt(False, f"pyramid {t['oanda_id']}: {e}")
                     th["pyramided"] = True
@@ -240,13 +287,21 @@ class Yolo:
                     continue
                 self.store.order_attempt(True, f"pyramid {t['oanda_id']}")
                 th["pyramided"] = True
-                self.store.update_trade(t["id"], thesis=json.dumps(th), stop=t["entry"], risk_aud=0.0)
+                # Record the fill before anything else can fail, so the add-on always counts towards risk and margin.
+                self.store.update_trade(t["id"], thesis=json.dumps(th))
                 self.store.open_trade(book=t["book"], instrument=t["instrument"], oanda_id=fill["trade_id"],
                                       side=t["side"], units=fill["units"], entry=fill["price"], stop=t["stop"],
-                                      risk_aud=t["risk_aud"], grade="Y", extreme=fill["price"],
+                                      risk_aud=sz.risk_aud, grade="Y", extreme=fill["price"],
                                       thesis={**th, "kind": "pyramid", "pyramided": True})
+                try:
+                    self.f.broker.set_stop(t["oanda_id"], t["instrument"], t["entry"])
+                    self.store.update_trade(t["id"], stop=t["entry"], risk_aud=0.0)
+                    moved = "first one's stop moved to break-even"
+                except OandaError as e:
+                    log.warning("break-even stop %s: %s", t["oanda_id"], e)
+                    moved = "but the first one's stop couldn't be moved, so its risk still counts"
                 self.f.notify.send(f"🎲 YOLO {t['book']} pyramided {t['instrument']}: up 1R, added a second position, "
-                                   "first one's stop moved to break-even.")
+                                   f"{moved}.")
 
     def cycle(self, now: datetime | None = None) -> None:
         if not self.active or self.f.risk.halted():

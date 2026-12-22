@@ -1,0 +1,4 @@
+- Make the case from the trend, the expected move against costs, and the invalidation price. Do not claim a proven edge.
+- Trend trades win by cutting losers and holding a few large winners. Under half are winners, so one likely loss is not an argument against the system.
+- Do not count several price indicators, or several sentiment desks, as separate support.
+- Say honestly when the best reason to trade is only that the rules say so.

@@ -1,0 +1,5 @@
+- Direction is usually priced in almost at once after a release. Do not call a move just because the headline is good or bad.
+- Compare a number with the forecast made before it. With no forecast supplied, say the surprise is unknown.
+- The drift in US shares before Fed decisions weakened sharply after 2015. Do not lean on it.
+- Your most useful output is a warning: name the next US CPI, US jobs, Fed, BoJ or RBA event and which market it puts at risk.
+- For unscheduled news, look for an official source or two independent outlets. Reposts count as one.

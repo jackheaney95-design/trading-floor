@@ -32,7 +32,7 @@ Jack's high-risk, high-reward desk for the 30-day trial, with its own A$250 and 
 10% risk per trade, up to 30% open, minimum sizes allowed up to 25% risk, no event de-risking. Plays: 1-hour 24h
 breakouts on a volume surge (1×ATR stop, 3R target, 24h time stop), NAS100 opening-range breakout at the New York
 open, a Grok captain who reads X and picks what to fire plus one wild idea of its own, and pyramiding (a winner up 1R
-gets a second position and the first stop goes to break-even). Still has stops on OANDA, ASIC caps, the bug breaker
+gets a second position, sized by the risk office like any other trade, and the first stop goes to break-even). Still has stops on OANDA, ASIC caps, the bug breaker
 and the kill switch, and refuses to run in live mode. A book below 10% of its start is busted and stops. Turn it off
 with `YOLO_ENABLED=0`.
 
@@ -44,12 +44,18 @@ studies Buffett's methodology). Every desk then gives a probability for each mar
 weight trainees lightly. Each Saturday every desk gets its scored calls back and appends lessons to its playbook.
 The scorekeeper only logs: no reweighting before 100 trades.
 
+Every seat also gets short research lessons from `oanda_floor/lessons/` (shared plus its own file) at the top of its
+prompt. They come from the trading playbooks in Jack's brain notes (`hq/trading/playbooks`, 22 Dec 2026). Edit the
+files and redeploy to change them; each desk's own playbook in `data/academy/` is left alone.
+
 ## Risk office (plain code, `oanda_floor/risk.py`)
 
 - 2% of book risked per trade (3% for A-grade only above ~A$1,000).
 - Skip any trade whose OANDA minimum size would risk more than 5% of the book (at A$250: gold ≈17%, NAS100 ≈11%, so mostly FX at first).
 - Total open risk ≤ 6%; USD-linked positions ≤ 4% combined.
 - Leverage = risk budget ÷ stop distance, never above ASIC caps (30:1 FX majors, 20:1 gold/indices, 2:1 crypto).
+- Total margin across a book's open trades never exceeds that book's own equity (`MAX_MARGIN_PCT=100`), add-ons
+  included. All books share one large practice account, so OANDA's own margin check can't do this for us.
 - Down 6% on the day → no new trades until tomorrow (Brisbane).
 - −25% / −50% from peak → 48h pause, then automatic resume.
 - Positions above 10:1 are halved before weekends and US CPI/FOMC/NFP and BoJ decisions; new trades are capped at 10:1 in those windows.

@@ -1,0 +1,5 @@
+- No tested edge was found for X chatter. Use it to spot events early, then confirm them.
+- A claim needs a primary source or two independent outlets. Reposts of one account count as one.
+- Ignore profit screenshots and self-reported records. They carry no weight.
+- Bitcoin ETF flows mirror the same day's price (0.41 correlation) and say little about the next day (0.09).
+- Reddit, X and positioning are one sentiment vote, not three.

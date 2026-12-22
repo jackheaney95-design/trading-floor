@@ -15,7 +15,7 @@ from .desks import (CALLS_SCHEMA, CASE_SCHEMA, DESKS, FLOOR_CONTEXT, HORIZON_DAY
                     Academy)
 from .feeds import Feeds, relevant
 from .oanda import Oanda, OandaError
-from .risk import RiskOffice, in_event_window, size_trade, usd_linked
+from .risk import RiskOffice, in_event_window, margin_rate, size_trade, usd_linked
 from .signals import Signal, exit_reason, trail_stop, trend_signal
 
 log = logging.getLogger(__name__)
@@ -61,6 +61,22 @@ class Floor:
         unreal = sum(float(oanda_open[t["oanda_id"]].get("unrealizedPL", 0))
                      for t in self.store.open_trades(book) if t["oanda_id"] in oanda_open)
         return self.books[book] + self.store.realized(book) + unreal
+
+    def book_margin(self, book: str, oanda_open: dict[str, dict]) -> float:
+        """A$ margin the book's open trades would need on an account of their own, at current prices. Raises
+        OandaError if a price is missing, so a trade is never sized against an understated figure."""
+        opens = self.store.open_trades(book)
+        if not opens:
+            return 0.0
+        quotes, conv = self.broker.pricing(sorted({t["instrument"] for t in opens}))
+        total = 0.0
+        for t in opens:
+            q, q2a = quotes.get(t["instrument"]), self.quote_to_aud(t["instrument"], conv)
+            if not q or q2a <= 0:
+                raise OandaError(f"no price for open position {t['instrument']}")
+            units = abs(float(oanda_open.get(t["oanda_id"], {}).get("currentUnits", t["units"])))
+            total += units * q.mid * q2a * margin_rate(self.broker.instrument(t["instrument"]))
+        return total
 
     def day_start_equity(self, book: str, eq: float) -> float:
         key = f"day_start:{book}"
@@ -314,10 +330,15 @@ class Floor:
                 self.store.event("block", f"{book} {s.instrument}: {block}")
                 continue
             opens = self.store.open_trades(book)
+            try:
+                margin = self.book_margin(book, oanda_open)
+            except OandaError as e:
+                self.store.event("skip", f"{book} {s.instrument}: {e}")
+                continue
             sz = size_trade(self.cfg, equity=eq, instrument=inst, price=price, stop=stop, side=s.side,
                             quote_to_aud=q2a, open_risk_aud=sum(t["risk_aud"] or 0 for t in opens),
                             open_usd_risk_aud=sum(t["risk_aud"] or 0 for t in opens if usd_linked(t["instrument"])),
-                            grade=verdict["grade"], size_mult=verdict["mult"],
+                            open_margin_aud=margin, grade=verdict["grade"], size_mult=verdict["mult"],
                             max_leverage=self.cfg.event_halving_leverage if window else None)
             if not sz.ok:
                 self.store.event("skip", f"{book} {s.instrument}: {sz.reason}")

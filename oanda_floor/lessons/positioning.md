@@ -1,0 +1,5 @@
+- Futures positioning (COT) failed the floor's own test. Halving crowded trades beat only 76% of random halvings, against a 95% bar. Give it zero weight.
+- Positions mostly mirror past price. In one study they explained the same week's yen move but not the next week's.
+- No checked evidence was found on retail currency positioning. Treat "the crowd is wrong" as a hypothesis and stay close to 0.5.
+- Ignore broker positioning older than 24 hours. If no book is supplied, say so and use 0.5.
+- Reddit, X and positioning are one sentiment vote, not three.
