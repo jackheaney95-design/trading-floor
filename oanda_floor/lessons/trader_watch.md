@@ -1,0 +1,5 @@
+- No copyable edge was found in what famous or verified traders do. We rarely see the people with the same habits who failed.
+- Label each record audited, platform-verified or self-reported. Self-reported records get zero weight.
+- A famous trader holding a position is not a reason to be far from 0.5.
+- Published holdings are delayed. Say how old they are.
+- What carries over is discipline: capped risk, fewer trades, written rules.

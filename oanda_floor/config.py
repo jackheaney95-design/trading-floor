@@ -88,6 +88,9 @@ class Config:
     max_min_size_risk_pct: float = field(default_factory=lambda: _f("MAX_MIN_SIZE_RISK_PCT", 5))
     max_open_risk_pct: float = field(default_factory=lambda: _f("MAX_OPEN_RISK_PCT", 6))
     max_usd_corr_risk_pct: float = field(default_factory=lambda: _f("MAX_USD_CORR_RISK_PCT", 4))
+    # Total margin a virtual book may use, as % of its own equity. The books share one big practice account, so OANDA's
+    # own margin check never protects them. 100 = what a real account of that size could open.
+    max_margin_pct: float = field(default_factory=lambda: _f("MAX_MARGIN_PCT", 100))
     daily_loss_pause_pct: float = field(default_factory=lambda: _f("DAILY_LOSS_PAUSE_PCT", 6))
     drawdown_pauses_pct: list[float] = field(default_factory=lambda: [float(x) for x in _list("DRAWDOWN_PAUSES_PCT", "25,50")])
     drawdown_pause_hours: float = field(default_factory=lambda: _f("DRAWDOWN_PAUSE_HOURS", 48))
@@ -145,6 +148,8 @@ class Config:
         return self.data_dir / "KILL"
 
     def validate(self) -> None:
+        if not 0 < self.max_margin_pct <= 100:
+            raise ValueError("MAX_MARGIN_PCT must be above 0 and at most 100")
         if self.mode not in ("paper", "live"):
             raise ValueError("MODE must be 'paper' or 'live'")
         if not self.oanda_token or not self.oanda_account_id:

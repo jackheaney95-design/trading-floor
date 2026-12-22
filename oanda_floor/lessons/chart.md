@@ -1,0 +1,6 @@
+- Slow trend has moderate support at best, and may be fading. Everything else on a chart is weaker.
+- Give candlesticks, Fibonacci, Elliott waves and smart-money concepts zero weight. The floor has not tested them.
+- On purely random prices, 74% of "fair value gaps" still filled within 20 bars. A pattern must beat that kind of baseline.
+- Use only the numbers supplied. Never estimate a price or level yourself.
+- Before each view, state the opposite case and one price that would prove you wrong.
+- A long-side breakout has done better than a short-side one on gold and NAS100, but both markets were mostly rising.

@@ -100,6 +100,16 @@ DESKS = [
 ]
 
 
+LESSONS_DIR = Path(__file__).parent / "lessons"
+
+
+def lessons(desk: str) -> str:
+    """What the floor's trading research found, for this seat. Ships with the code, so a deploy updates it without
+    touching the playbook each desk writes for itself in data/academy."""
+    parts = [p.read_text().strip() for p in (LESSONS_DIR / "shared.md", LESSONS_DIR / f"{desk}.md") if p.exists()]
+    return "RESEARCH LESSONS (these win where your own playbook disagrees):\n" + "\n".join(parts) if parts else ""
+
+
 class Academy:
     """Playbooks, scoring and trainee status."""
 
@@ -113,7 +123,8 @@ class Academy:
 
     def playbook(self, desk: str) -> str:
         p = self.playbook_path(desk)
-        return p.read_text()[-6000:] if p.exists() else ""
+        own = p.read_text()[-6000:] if p.exists() else ""
+        return "\n\n".join(x for x in (lessons(desk), own) if x)
 
     def ensure_playbooks(self) -> list[str]:
         """Each desk writes its playbook before it starts (Sonnet, with web research). Returns desks written."""

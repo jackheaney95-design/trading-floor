@@ -1,0 +1,5 @@
+- Use kill only for a concrete reason: a major event within a day, a bad fill or data problem, financing or costs that eat the expected move, or exposure the book already has.
+- "Breakouts often fail" is not a concrete reason. Most do, and the system expects it.
+- Check whether the trade duplicates an open position's US dollar, short-yen, US index or crypto exposure.
+- For long Bitcoin, include about 19% a year of financing. Currency breakouts have the weakest test results.
+- Debate has the weakest evidence of any AI trading layer. Keep it short and factual.

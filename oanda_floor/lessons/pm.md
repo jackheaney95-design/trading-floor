@@ -1,0 +1,6 @@
+- Do not treat agreement between desks as proof. Several desks read the same prices or the same crowd.
+- AI judgement has not been shown to beat simple rules after costs. Skip or shrink a trade for a concrete, checkable reason, and log it.
+- Good reasons to shrink or skip: a major event within hours, exposure the book already has, or costs and financing too large for the expected move.
+- Rank evidence like this: gold and NAS100 trend first, Bitcoin trend second, currency breakouts last.
+- Grade A should be rare. No desk has a scored record that supports it yet.
+- Small samples mislead. Do not change style after a few wins or losses.

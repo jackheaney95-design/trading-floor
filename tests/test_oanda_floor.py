@@ -193,14 +193,14 @@ def test_gold_min_size_too_risky_at_250(tmp_path):
     cfg = cfg_for(tmp_path)
     # 0.1 oz gold with a 2xATR (~A$ 60/oz -> 2*30 USD) stop
     sz = size_trade(cfg, equity=250, instrument=INSTR["XAU_USD"], price=2650, stop=2650 - 2 * 140, side="long",
-                    quote_to_aud=1.58, open_risk_aud=0, open_usd_risk_aud=0)
+                    quote_to_aud=1.58, open_risk_aud=0, open_usd_risk_aud=0, open_margin_aud=0)
     assert not sz.ok and "minimum size" in sz.reason
 
 
 def test_fx_sized_to_risk_budget(tmp_path):
     cfg = cfg_for(tmp_path)
     sz = size_trade(cfg, equity=1000, instrument=INSTR["EUR_USD"], price=1.08, stop=1.07, side="long",
-                    quote_to_aud=1.58, open_risk_aud=0, open_usd_risk_aud=0)
+                    quote_to_aud=1.58, open_risk_aud=0, open_usd_risk_aud=0, open_margin_aud=0)
     assert sz.ok
     assert sz.risk_aud == pytest.approx(20, rel=0.01)  # 2% of 1000
     assert sz.leverage <= 30
@@ -209,21 +209,21 @@ def test_fx_sized_to_risk_budget(tmp_path):
 def test_short_units_negative_and_usd_cap(tmp_path):
     cfg = cfg_for(tmp_path)
     sz = size_trade(cfg, equity=1000, instrument=INSTR["USD_JPY"], price=150, stop=152, side="short",
-                    quote_to_aud=0.0105, open_risk_aud=0, open_usd_risk_aud=30)
+                    quote_to_aud=0.0105, open_risk_aud=0, open_usd_risk_aud=30, open_margin_aud=0)
     assert sz.ok and sz.units < 0 and sz.risk_aud <= 10.01  # only 1% of USD-linked budget left
 
 
 def test_leverage_cap_crypto(tmp_path):
     cfg = cfg_for(tmp_path)
     sz = size_trade(cfg, equity=1000, instrument=INSTR["BTC_USD"], price=95000, stop=94990, side="long",
-                    quote_to_aud=1.58, open_risk_aud=0, open_usd_risk_aud=0)
+                    quote_to_aud=1.58, open_risk_aud=0, open_usd_risk_aud=0, open_margin_aud=0)
     assert not sz.ok or sz.leverage <= 2.0
 
 
 def test_open_risk_limit(tmp_path):
     cfg = cfg_for(tmp_path)
     sz = size_trade(cfg, equity=1000, instrument=INSTR["EUR_USD"], price=1.08, stop=1.07, side="long",
-                    quote_to_aud=1.58, open_risk_aud=60, open_usd_risk_aud=0)
+                    quote_to_aud=1.58, open_risk_aud=60, open_usd_risk_aud=0, open_margin_aud=0)
     assert not sz.ok
 
 
@@ -436,3 +436,131 @@ def test_main_floor_ignores_yolo_positions(tmp_path):
     f.daily_cycle(force=True)
     books = sorted(t["book"] for t in f.store.open_trades())
     assert books == ["book1000", "book250", "yolo1000", "yolo250"]
+
+
+# -------------------------------------------------------------------------------------------- book-wide margin ----
+def test_margin_cap_shrinks_then_refuses(tmp_path):
+    cfg = cfg_for(tmp_path)
+    kw = dict(equity=1000, instrument=INSTR["EUR_USD"], price=1.08, stop=1.0795, side="long", quote_to_aud=1.58,
+              open_risk_aud=0, open_usd_risk_aud=0)
+    free = size_trade(cfg, open_margin_aud=0, **kw)
+    tight = size_trade(cfg, open_margin_aud=900, **kw)
+    assert free.ok and tight.ok and tight.units < free.units
+    assert abs(tight.units) * 1.08 * 1.58 / 30 <= 100.01  # only A$100 of margin was left
+    full = size_trade(cfg, open_margin_aud=1000, **kw)
+    assert not full.ok and "margin" in full.reason
+
+
+def test_margin_uses_stricter_of_asic_and_oanda(tmp_path):
+    cfg = cfg_for(tmp_path)
+    strict = Instrument("EUR_USD", 5, 0, 1, 0.10, -4)  # OANDA asks for 10%: 10:1, not ASIC's 30:1
+    sz = size_trade(cfg, equity=1000, instrument=strict, price=1.08, stop=1.0799, side="long", quote_to_aud=1.58,
+                    open_risk_aud=0, open_usd_risk_aud=0, open_margin_aud=0)
+    assert sz.ok and sz.leverage <= 10
+
+
+def test_caller_cannot_skip_margin(tmp_path):
+    with pytest.raises(TypeError):
+        size_trade(cfg_for(tmp_path), equity=1000, instrument=INSTR["EUR_USD"], price=1.08, stop=1.07, side="long",
+                   quote_to_aud=1.58, open_risk_aud=0, open_usd_risk_aud=0)
+
+
+def _signal(f, inst, stop_pct=0.0015):
+    ask = f.broker.pricing([inst])[0][inst].ask
+    return {"kind": "m", "instrument": inst, "side": "long", "price": ask, "stop": ask * (1 - stop_pct), "target_r": 3,
+            "max_hold_h": 24, "why": "test"}
+
+
+def test_squad_blow_up_cannot_repeat(tmp_path):
+    """Many tight-stop trades at once: each passed the old per-trade cap, together they were hundreds of times equity."""
+    names = ["EUR_USD", "AUD_USD", "USD_JPY", "XAU_USD", "NAS100_USD", "BTC_USD"]
+    f = make_floor(tmp_path, broker=YoloBroker(trend=()), yolo_max_open_risk_pct=100)
+    y = Yolo(f)
+    for n in names:
+        y.fire(_signal(f, n), f.sync())
+    oo = f.sync()
+    for book, eq in f.yolo_books.items():
+        assert f.store.open_trades(book)
+        assert f.book_margin(book, oo) <= eq * 1.001
+
+
+def test_book_margin_needs_prices(tmp_path):
+    f = make_floor(tmp_path, broker=YoloBroker(trend=()))
+    Yolo(f).fire(_signal(f, "EUR_USD"), f.sync())
+    f.broker.pricing = lambda names: ({}, CONV)
+    with pytest.raises(OandaError):
+        f.book_margin("yolo250", f.sync())
+
+
+def _winner(tmp_path, stop_pct, **over):
+    f = make_floor(tmp_path, broker=YoloBroker(trend=()), **over)
+    y = Yolo(f)
+    y.fire(_signal(f, "EUR_USD", stop_pct), f.sync())
+    for t in f.store.open_trades():
+        f.broker.trades[t["oanda_id"]]["unrealizedPL"] = str(t["risk_aud"] + 1)
+    return f, y
+
+
+def test_pyramid_goes_through_risk_office(tmp_path):
+    f, y = _winner(tmp_path, 0.02)
+    y.manage(f.sync())
+    ts = f.store.open_trades("yolo1000")
+    assert len(ts) == 2
+    first, add = ts
+    assert abs(add["units"]) <= abs(first["units"]) and add["risk_aud"] > 0
+    assert f.broker.trades[first["oanda_id"]]["stop"] == first["entry"]
+
+
+def test_pyramid_recorded_even_if_stop_move_fails(tmp_path):
+    f, y = _winner(tmp_path, 0.02)
+
+    def boom(*a):
+        raise OandaError("stop rejected")
+    f.broker.set_stop = boom
+    y.manage(f.sync())
+    first, add = f.store.open_trades("yolo1000")
+    assert first["risk_aud"] > 0 and add["risk_aud"] > 0
+    assert len(f.store.open_trades()) == len(f.broker.trades)
+
+
+def test_pyramid_refused_when_margin_full_or_book_paused(tmp_path):
+    f, y = _winner(tmp_path, 0.0015)  # tight stop: the first trade already uses all the margin
+    for t in f.store.open_trades():
+        f.broker.trades[t["oanda_id"]]["currentUnits"] = str(t["units"] * 1.5)
+    n = len(f.broker.orders)
+    y.manage(f.sync())
+    y.manage(f.sync())
+    assert len(f.broker.orders) == n
+    skips = [e for e in f.store.events_since(0) if "add-on" in e["text"]]
+    assert len(skips) == 2  # once per book, not once per cycle
+
+    f2, y2 = _winner(tmp_path / "b", 0.02)
+    for b in f2.yolo_books:
+        f2.store.set(f"busted:{b}", 1)
+    n = len(f2.broker.orders)
+    y2.manage(f2.sync())
+    assert len(f2.broker.orders) == n
+
+
+# ------------------------------------------------------------------------------------------------ lessons ----
+def test_every_seat_has_lessons_in_its_prompt(tmp_path):
+    from oanda_floor.desks import DESKS, LESSONS_DIR, lessons
+    f = make_floor(tmp_path)
+    for seat in [d.name for d in DESKS] + ["bull", "bear", "pm", "yolo"]:
+        assert (LESSONS_DIR / f"{seat}.md").exists(), seat
+        assert len(lessons(seat)) < 5000
+    f.academy.playbook_path("chart").write_text("# chart playbook\nmy own notes")
+    pb = f.academy.playbook("chart")
+    assert "RESEARCH LESSONS" in pb and "my own notes" in pb
+
+
+def test_lessons_reach_the_models(tmp_path):
+    seen = []
+
+    class Spy(FakeClaude):
+        def ask(self, model, system, prompt, schema, effort="low", web=False):
+            seen.append(system)
+            return super().ask(model, system, prompt, schema, effort, web)
+
+    make_floor(tmp_path, claude=Spy()).daily_cycle(force=True)
+    assert seen and all("RESEARCH LESSONS" in s for s in seen)

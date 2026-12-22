@@ -1,0 +1,5 @@
+- The squad's first books lost about 88% in roughly a day. Most of it went in one four-hour window, on up to 20 positions that moved together.
+- A 5-minute breakout tested on 46,904 crypto trades made nothing even with free trading, and lost heavily after costs. Avoid very short breakouts and tiny stops.
+- One-hour crypto breakouts also lost after costs. Do not fire a signal only because it is a breakout.
+- Prefer one strong idea with a wide stop over several linked ones. Markets moving on the same news are one bet.
+- The book can only hold what its own equity could margin. If it is full, new ideas are refused.

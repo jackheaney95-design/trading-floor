@@ -1,0 +1,6 @@
+- Geopolitical news moves gold, oil, currencies and shares, but no reliable profit from trading it was found.
+- Most of the move has usually happened before you read about it, and the next headline can reverse it.
+- "War means buy gold" is unsafe. One study found gold's protection faded within about 15 trading days.
+- Conflict does not guarantee higher oil. Supply forecasts can outweigh it.
+- Prediction-market odds are a tidy probability feed, not an edge. Do not read prices under 10 cents or over 90 cents as exact.
+- Your most useful output is a warning about gap risk and which open positions share one scenario.

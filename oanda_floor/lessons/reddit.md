@@ -1,0 +1,5 @@
+- No tested edge was found for Reddit sentiment. Its contrarian value is a hypothesis, not a finding.
+- Posts mostly mirror price moves that already happened. Ordinary chatter means 0.5.
+- Give no weight to a factual claim unless a primary source or two independent outlets support it.
+- Planted information easily moves AI traders. Be suspicious of coordinated or repeated posts.
+- Reddit, X and positioning are one sentiment vote, not three.
